@@ -6,8 +6,14 @@ from mm_utils.hardware_sweep import (
     after_trial_action,
     blend_cell_name,
     decay_blend_cells,
+    direct_var_model_cells,
+    ee_pose_obs_model_cells,
+    ee_xyz_clean_model_cells,
+    ee_xyz_model_cells,
+    eepose_model_cells,
     ensemble_coeff_cells,
     model_cells,
+    mpc_ucmd_clean_model_cells,
     new_trial_dir,
     trial_dirs,
 )
@@ -69,6 +75,7 @@ def test_model_cells_cover_fifteen_runs():
         assert cell.n_action_steps == 12
         assert cell.trials == 5
         assert cell.logging_sub_folder == "sweeps/models/%s" % cell.run_name
+        assert cell.env_state == "obs_duplicate"
     assert by_teleop["act"] == [
         "act_il_direct_ucmd_n5",
         "act_il_direct_ucmd_n10",
@@ -88,6 +95,114 @@ def test_model_cells_cover_fifteen_runs():
         "act_il_mpc_ee_n20",
         "act_il_mpc_ee",
     ]
+
+
+def test_eepose_model_cells_use_ee_pose_checkpoints():
+    cells = eepose_model_cells()
+    assert len(cells) == 5
+    assert {c.trials for c in cells} == {5}
+    assert {c.n_action_steps for c in cells} == {12}
+    assert {c.boundary_blend for c in cells} == {0.5}
+    assert {c.env_state for c in cells} == {"ee_pose"}
+    assert {c.teleop for c in cells} == {"act_ee"}
+    assert {c.temporal_ensemble_coeff for c in cells} == {"none"}
+    assert [c.run_name for c in cells] == [
+        "act_il_mpc_ee_n5_eepose",
+        "act_il_mpc_ee_n10_eepose",
+        "act_il_mpc_ee_n15_eepose",
+        "act_il_mpc_ee_n20_eepose",
+        "act_il_mpc_ee_n25_eepose",
+    ]
+    assert cells[0].logging_sub_folder == (
+        "sweeps/models_eepose/act_il_mpc_ee_n5_eepose"
+    )
+    assert cells[-1].logging_sub_folder == (
+        "sweeps/models_eepose/act_il_mpc_ee_n25_eepose"
+    )
+    assert {c.obs for c in cells} == {"q"}
+
+
+def test_ee_xyz_model_cells():
+    cells = ee_xyz_model_cells()
+    assert [c.run_name for c in cells] == [
+        "act_il_mpc_ee_n5_xyz",
+        "act_il_mpc_ee_n10_xyz",
+        "act_il_mpc_ee_n15_xyz",
+        "act_il_mpc_ee_n20_xyz",
+        "act_il_mpc_ee_n25_xyz",
+    ]
+    assert {c.obs for c in cells} == {"ee_xyz"}
+    assert {c.env_state for c in cells} == {"ee_xyz"}
+    assert cells[0].logging_sub_folder == "sweeps/models_ee_xyz/act_il_mpc_ee_n5_xyz"
+
+
+def test_ee_xyz_clean_model_cells():
+    cells = ee_xyz_clean_model_cells()
+    assert [c.run_name for c in cells] == [
+        "act_il_mpc_ee_n%d_xyz_clean" % n for n in (5, 10, 15, 20, 25)
+    ]
+    assert {c.teleop for c in cells} == {"act_ee"}
+    assert {c.obs for c in cells} == {"ee_xyz"}
+    assert {c.env_state for c in cells} == {"ee_xyz"}
+    assert (
+        cells[0].logging_sub_folder
+        == "sweeps/models_ee_xyz_clean/act_il_mpc_ee_n5_xyz_clean"
+    )
+
+
+def test_mpc_ucmd_clean_model_cells():
+    cells = mpc_ucmd_clean_model_cells()
+    assert [c.run_name for c in cells] == [
+        "act_il_mpc_ucmd_n%d_clean" % n for n in (5, 10, 15, 20, 25)
+    ]
+    assert {c.teleop for c in cells} == {"act"}
+    assert {c.obs for c in cells} == {"q"}
+    assert {c.env_state for c in cells} == {"obs_duplicate"}
+    assert {c.n_action_steps for c in cells} == {12}
+    assert (
+        cells[-1].logging_sub_folder
+        == "sweeps/models_mpc_ucmd_clean/act_il_mpc_ucmd_n25_clean"
+    )
+
+
+def test_ee_pose_obs_model_cells():
+    cells = ee_pose_obs_model_cells()
+    assert [c.run_name for c in cells] == [
+        "act_il_mpc_ee_n5_pose",
+        "act_il_mpc_ee_n10_pose",
+        "act_il_mpc_ee_n15_pose",
+        "act_il_mpc_ee_n20_pose",
+        "act_il_mpc_ee_n25_pose",
+    ]
+    assert {c.obs for c in cells} == {"ee_pose"}
+    assert {c.env_state for c in cells} == {"ee_pose"}
+    assert cells[0].logging_sub_folder == (
+        "sweeps/models_ee_pose_obs/act_il_mpc_ee_n5_pose"
+    )
+
+
+def test_direct_var_model_cells_use_variable_checkpoints():
+    cells = direct_var_model_cells()
+    assert len(cells) == 5
+    assert {c.trials for c in cells} == {5}
+    assert {c.n_action_steps for c in cells} == {12}
+    assert {c.boundary_blend for c in cells} == {0.5}
+    assert {c.env_state for c in cells} == {"obs_duplicate"}
+    assert {c.teleop for c in cells} == {"act"}
+    assert {c.temporal_ensemble_coeff for c in cells} == {"none"}
+    assert [c.run_name for c in cells] == [
+        "act_il_direct_ucmd_n5_var",
+        "act_il_direct_ucmd_n10_var",
+        "act_il_direct_ucmd_n15_var",
+        "act_il_direct_ucmd_n20_var",
+        "act_il_direct_ucmd_n25_var",
+    ]
+    assert cells[0].logging_sub_folder == (
+        "sweeps/models_direct_var/act_il_direct_ucmd_n5_var"
+    )
+    assert cells[-1].logging_sub_folder == (
+        "sweeps/models_direct_var/act_il_direct_ucmd_n25_var"
+    )
 
 
 def test_model_cells_horizon_override():

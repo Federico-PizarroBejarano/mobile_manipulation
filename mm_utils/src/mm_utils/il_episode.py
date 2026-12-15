@@ -13,6 +13,8 @@ import numpy as np
 # columns. ``obs_duplicate`` copies observation.state into environment_state.
 OBS_SPECS = {
     "q": {"key": "q", "width": 9},
+    "ee_pose": {"key": "ee_pose", "width": 6},
+    "ee_xyz": {"key": "ee_pose", "width": 3, "cols": (0, 3)},
 }
 
 ACTION_SPECS = {
@@ -24,6 +26,7 @@ ACTION_SPECS = {
 ENV_STATE_SPECS = {
     "obs_duplicate": None,
     "ee_pose": {"key": "ee_pose", "width": 6},
+    "ee_xyz": {"key": "ee_pose", "width": 3, "cols": (0, 3)},
     # Constant zeros; width 1 minimizes the unused ENV pathway (ACT still requires it).
     "zeros": {"width": 1, "constant": 0.0},
 }

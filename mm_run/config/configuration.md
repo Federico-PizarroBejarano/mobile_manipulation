@@ -295,7 +295,6 @@ controller:
     tool_link_name: str
     base_link_name: str
     base_type: "omnidirectional" | "fixed" | "nonholonomic" | "floating"
-    tool_vicon_name: str
 
     collision_link_names:
       base: [str, ...]
@@ -347,7 +346,6 @@ simulation:
 simulation:
   robot:
     home: [q1, ..., qn]           # Home joint configuration
-    tool_vicon_name: str
 
     dims:
       q: int

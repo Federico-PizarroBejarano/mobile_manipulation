@@ -1,0 +1,14 @@
+# Table wipe with cylinder_1 placed on the demonstrated base path, near table 1.
+# Same experiment as teleop_table_wipe.yaml; the cylinder is in the sim scene
+# and in the MPC collision set. The extra collision link changes the solver,
+# so it gets its own acados name.
+
+controller:
+  acados:
+    name: "MPSF_Teleop_TableWipe_88cm_Obs"
+
+include:
+  - package: "mm_run"
+    path: "config/mpsf_experiments/teleop_table_wipe.yaml"
+  - package: "mm_run"
+    path: "config/mpsf_experiments/scenes/table_wipe_scene_obs.yaml"

@@ -116,6 +116,63 @@ def test_extract_episode_env_state_ee_pose(tmp_path):
     np.testing.assert_allclose(ep["environment_state"][0], ee_pose[5], rtol=1e-5)
 
 
+def test_extract_episode_obs_ee_pose(tmp_path):
+    control = tmp_path / "control"
+    control.mkdir()
+    n = 40
+    ee_pose = np.random.randn(n, 6)
+    np.savez_compressed(
+        control / "data.npz",
+        q=np.random.randn(n, 9),
+        ee_pose=ee_pose,
+        desired_ee_vel=np.random.randn(n, 6),
+        teleop_enabled=np.array([0.0] * 5 + [1.0] * 30 + [0.0] * 5),
+        cycle_period=np.full(n, 0.02),
+    )
+    ep = extract_episode(
+        control / "data.npz",
+        obs="ee_pose",
+        action="desired_ee_vel",
+        env_state="ee_pose",
+        min_enabled_seconds=0.5,
+    )
+    assert ep["obs"] == "ee_pose"
+    assert ep["observation"].shape == (30, 6)
+    assert ep["environment_state"].shape == (30, 6)
+    np.testing.assert_allclose(ep["observation"][0], ee_pose[5], rtol=1e-5)
+    np.testing.assert_array_equal(ep["environment_state"], ep["observation"])
+
+
+def test_extract_episode_obs_ee_xyz(tmp_path):
+    control = tmp_path / "control"
+    control.mkdir()
+    n = 40
+    ee_pose = np.random.randn(n, 6)
+    desired = np.random.randn(n, 6)
+    np.savez_compressed(
+        control / "data.npz",
+        q=np.random.randn(n, 9),
+        ee_pose=ee_pose,
+        desired_ee_vel=desired,
+        teleop_enabled=np.array([0.0] * 5 + [1.0] * 30 + [0.0] * 5),
+        cycle_period=np.full(n, 0.02),
+    )
+    ep = extract_episode(
+        control / "data.npz",
+        obs="ee_xyz",
+        action="desired_ee_vel_xyz",
+        env_state="ee_xyz",
+        min_enabled_seconds=0.5,
+    )
+    assert ep["obs"] == "ee_xyz"
+    assert ep["observation"].shape == (30, 3)
+    assert ep["environment_state"].shape == (30, 3)
+    assert ep["action"].shape == (30, 3)
+    np.testing.assert_allclose(ep["observation"][0], ee_pose[5, :3], rtol=1e-5)
+    np.testing.assert_array_equal(ep["environment_state"], ep["observation"])
+    np.testing.assert_allclose(ep["action"][0], desired[5, :3], rtol=1e-5)
+
+
 def test_extract_episode_env_state_zeros(tmp_path):
     control = tmp_path / "control"
     control.mkdir()

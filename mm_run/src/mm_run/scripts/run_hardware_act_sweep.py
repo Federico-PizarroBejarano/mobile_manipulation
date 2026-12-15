@@ -24,6 +24,23 @@ Sweeps:
            checkpoints per policy (the horizon-12 miss, then the covered
            cell): 48 trials. Horizon 1 and blend 0. Startup must log those,
            not the launch defaults.
+  eepose   mpc-ee only, on the env_state=ee_pose checkpoints
+           (act_il_mpc_ee_n5..n25_eepose), 5 trials, decay blend 0.5,
+           horizon 12. Launch passes act_env_state:=ee_pose, act_obs:=q.
+  eexyz    mpc-ee with obs and env_state both ee_xyz
+           (act_il_mpc_ee_n5..n25_xyz), 5 trials, decay blend 0.5,
+           horizon 12.
+  eexyzclean same as eexyz on the IL_MPC_clean checkpoints
+           (act_il_mpc_ee_n5..n25_xyz_clean), logged to models_ee_xyz_clean.
+  ucmdclean mpc u_cmd on the IL_MPC_clean checkpoints
+           (act_il_mpc_ucmd_n5..n25_clean), 5 trials, decay blend 0.5,
+           horizon 12, logged to models_mpc_ucmd_clean.
+  eeposeobs mpc-ee with obs and env_state both ee_pose
+           (act_il_mpc_ee_n5..n25_pose), 5 trials, decay blend 0.5,
+           horizon 12.
+  directvar direct u_cmd trained on IL_direct_var
+           (act_il_direct_ucmd_n5..n25_var), 5 trials, decay blend 0.5,
+           horizon 12. Launch passes act_env_state:=obs_duplicate.
 
 Requires thing.launch (robot + joystick) already running.
 """
@@ -44,8 +61,14 @@ from mm_utils.hardware_sweep import (
     SweepCell,
     after_trial_action,
     decay_blend_cells,
+    direct_var_model_cells,
+    ee_pose_obs_model_cells,
+    ee_xyz_clean_model_cells,
+    ee_xyz_model_cells,
+    eepose_model_cells,
     ensemble_coeff_cells,
     model_cells,
+    mpc_ucmd_clean_model_cells,
     new_trial_dir,
     trial_dirs,
 )
@@ -53,12 +76,25 @@ from mm_utils.hardware_sweep import (
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("sweep", choices=("decay", "models", "ensemble"))
+    p.add_argument(
+        "sweep",
+        choices=(
+            "decay",
+            "models",
+            "ensemble",
+            "eepose",
+            "eexyz",
+            "eexyzclean",
+            "ucmdclean",
+            "eeposeobs",
+            "directvar",
+        ),
+    )
     p.add_argument(
         "--trials",
         type=int,
         default=None,
-        help="Override trials per cell (decay 3, models 5, ensemble 2)",
+        help="Override trials per cell (decay 3, models 5, ensemble 2, eepose 5, directvar 5)",
     )
     p.add_argument(
         "--boundary-blend",
@@ -132,6 +168,48 @@ def _cells(args):
     if args.sweep == "ensemble":
         trials = ENSEMBLE_TRIALS if args.trials is None else args.trials
         return ensemble_coeff_cells(trials=trials)
+    if args.sweep == "eepose":
+        trials = MODEL_TRIALS if args.trials is None else args.trials
+        return eepose_model_cells(
+            boundary_blend=args.boundary_blend,
+            trials=trials,
+            n_action_steps=args.n_action_steps,
+        )
+    if args.sweep == "eexyz":
+        trials = MODEL_TRIALS if args.trials is None else args.trials
+        return ee_xyz_model_cells(
+            boundary_blend=args.boundary_blend,
+            trials=trials,
+            n_action_steps=args.n_action_steps,
+        )
+    if args.sweep == "eexyzclean":
+        trials = MODEL_TRIALS if args.trials is None else args.trials
+        return ee_xyz_clean_model_cells(
+            boundary_blend=args.boundary_blend,
+            trials=trials,
+            n_action_steps=args.n_action_steps,
+        )
+    if args.sweep == "ucmdclean":
+        trials = MODEL_TRIALS if args.trials is None else args.trials
+        return mpc_ucmd_clean_model_cells(
+            boundary_blend=args.boundary_blend,
+            trials=trials,
+            n_action_steps=args.n_action_steps,
+        )
+    if args.sweep == "eeposeobs":
+        trials = MODEL_TRIALS if args.trials is None else args.trials
+        return ee_pose_obs_model_cells(
+            boundary_blend=args.boundary_blend,
+            trials=trials,
+            n_action_steps=args.n_action_steps,
+        )
+    if args.sweep == "directvar":
+        trials = MODEL_TRIALS if args.trials is None else args.trials
+        return direct_var_model_cells(
+            boundary_blend=args.boundary_blend,
+            trials=trials,
+            n_action_steps=args.n_action_steps,
+        )
     trials = MODEL_TRIALS if args.trials is None else args.trials
     return model_cells(
         boundary_blend=args.boundary_blend,
@@ -153,6 +231,8 @@ def _launch(cell: SweepCell, config: Path, checkpoint: Path) -> int:
         "act_boundary_blend:=%s" % ("%g" % float(cell.boundary_blend)),
         "act_boundary_blend_mode:=%s" % cell.boundary_blend_mode,
         "act_temporal_ensemble_coeff:=%s" % cell.temporal_ensemble_coeff,
+        "act_obs:=%s" % cell.obs,
+        "act_env_state:=%s" % cell.env_state,
         "record_bag:=true",
     ]
     print("Square starts the trial. Circle ends it.", flush=True)
@@ -243,11 +323,12 @@ def run_sweep(args) -> int:
     root = _results_root()
     cells = _cells(args)
 
+    print("Config: %s" % config, flush=True)
     print("Results root: %s" % root, flush=True)
     for cell in cells:
         done = len(trial_dirs(root / cell.logging_sub_folder))
         print(
-            "  %s  %d/%d  teleop=%s  na=%d  blend=%g  ens=%s  %s"
+            "  %s  %d/%d  teleop=%s  na=%d  blend=%g  ens=%s  env=%s  %s"
             % (
                 cell.name,
                 done,
@@ -256,6 +337,7 @@ def run_sweep(args) -> int:
                 cell.n_action_steps,
                 cell.boundary_blend,
                 cell.temporal_ensemble_coeff,
+                cell.env_state,
                 cell.checkpoint(outputs),
             ),
             flush=True,

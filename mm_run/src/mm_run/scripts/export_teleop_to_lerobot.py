@@ -4,7 +4,7 @@
 Requires the IL env (see mm_run/requirements-il.txt):
   python export_teleop_to_lerobot.py --root /path/to/results/user --out /path/to/lerobot_ds \\
     --repo-id local/table_wipe_act_smoke [--obs q] [--action u_cmd|desired_ee_vel|...] \\
-    [--env-state obs_duplicate|ee_pose|zeros]
+    [--env-state obs_duplicate|ee_pose|ee_xyz|zeros]
 
 Run export and training in the IL env. Deploy keeps ROS on system Python and
 runs ACT inference via ``mm_utils.act_policy_worker`` under that same IL env.
@@ -89,7 +89,7 @@ def parse_args(argv=None):
         type=str,
         default="obs_duplicate",
         choices=sorted(ENV_STATE_SPECS),
-        help="observation.environment_state (obs_duplicate|ee_pose|zeros)",
+        help="observation.environment_state (obs_duplicate|ee_pose|ee_xyz|zeros)",
     )
     p.add_argument("--min-enabled-seconds", type=float, default=0.5)
     p.add_argument(

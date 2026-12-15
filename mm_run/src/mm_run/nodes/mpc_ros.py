@@ -14,7 +14,6 @@ from mobile_manipulation_central import PointToPointTrajectory, bound_array
 from mobile_manipulation_central.ros_interface import (
     JoystickButtonInterface,
     MobileManipulatorROSInterface,
-    ViconObjectInterface,
 )
 from nav_msgs.msg import Odometry, Path
 from robotiq_3f_gripper_articulated_msgs.msg import (
@@ -168,15 +167,13 @@ class ControllerROSNode:
             session_root(self.logger.base_directory, self.session_timestamp),
             record_bag=record_bag,
             bag_all=bag_all,
-            tool_vicon_name=self.ctrl_config["robot"]["tool_vicon_name"],
             plan_topic=rospy.resolve_name("mpc_plan"),
         )
 
         # ROS Related
         self.robot_interface = MobileManipulatorROSInterface()
-        self.vicon_tool_interface = ViconObjectInterface(
-            self.ctrl_config["robot"]["tool_vicon_name"]
-        )
+        # The EE pose always comes from forward kinematics of this model.
+        self.robot = MobileManipulator3D(self.ctrl_config)
 
         self.start_button_interface = JoystickButtonInterface(START_TRIAL_BUTTON)
         self.end_button_interface = JoystickButtonInterface(END_TRIAL_BUTTON)
@@ -741,22 +738,6 @@ class ControllerROSNode:
                     targets.append(f"EE: path with {len(planner.ee_plan['p'])} points")
             print(f"planner {planner.name} targets: {', '.join(targets)}")
 
-        print("-----Checking Vicon Tool messages----- ")
-        self.use_vicon_tool_data = True
-        if not self.vicon_tool_interface.ready():
-            self.use_vicon_tool_data = False
-            print(
-                "Controller did not receive vicon tool "
-                + self.ctrl_config["robot"]["tool_vicon_name"]
-                + ". Using Robot Model"
-            )
-            self.robot = MobileManipulator3D(self.ctrl_config)
-        else:
-            print(
-                "Controller received vicon tool "
-                + self.ctrl_config["robot"]["tool_vicon_name"]
-            )
-
         print("-----Checking Joy stick messages----- ")
         if self.start_button_interface.ready():
             print("Received joystick msg on /bluetooth_teleop/joy.")
@@ -896,11 +877,7 @@ class ControllerROSNode:
                 ee_lin_vel = (J_pos @ robot_states[1]).toarray().flatten()
                 ee_vel = np.hstack([ee_lin_vel, np.zeros(3)])
 
-            if self.use_vicon_tool_data:
-                ee_pos = self.vicon_tool_interface.position
-                ee_quat = self.vicon_tool_interface.orientation
-            else:
-                ee_pos, ee_quat = self.robot.getEE(robot_states[0])
+            ee_pos, ee_quat = self.robot.getEE(robot_states[0])
 
             ee_euler = Rot.from_quat(ee_quat).as_euler("xyz")
             ee_pose = np.hstack([ee_pos, ee_euler])

@@ -8,7 +8,6 @@ import numpy as np
 import rospy
 from mobile_manipulation_central.simulation_ros_interface import (
     SimulatedMobileManipulatorROSInterface,
-    SimulatedViconObjectInterface,
 )
 
 from mm_simulator import simulation
@@ -35,7 +34,6 @@ def _advance_sim_period(
     sim,
     robot,
     ros_interface,
-    vicon_tool_interface,
     logger,
     t,
     t0,
@@ -55,8 +53,6 @@ def _advance_sim_period(
 
         cmd_model = np.asarray(ros_interface.cmd_vel, dtype=float).reshape(-1)
         cmd_vel_world = robot.command_velocity(cmd_model, bodyframe=True)
-        ee_curr_pos, ee_curr_orn = robot.link_pose()
-        vicon_tool_interface.publish_pose(t, ee_curr_pos, ee_curr_orn)
 
         r_ew_w, Q_we = robot.link_pose()
         v_ew_w, ω_ew_w = robot.link_velocity()
@@ -163,10 +159,6 @@ def main():
     ros_interface = SimulatedMobileManipulatorROSInterface()
     ros_interface.publish_time(t)
 
-    vicon_tool_interface = SimulatedViconObjectInterface(
-        sim_config["robot"]["tool_vicon_name"]
-    )
-
     # Subscribe before /controller_started so early cycle-done pulses are not dropped.
     use_lockstep = lockstep_enabled()
     cycle_waiter = ControlCycleDoneWaiter() if use_lockstep else None
@@ -221,7 +213,6 @@ def main():
                 sim=sim,
                 robot=robot,
                 ros_interface=ros_interface,
-                vicon_tool_interface=vicon_tool_interface,
                 logger=logger,
                 t=t,
                 t0=t0,
@@ -238,8 +229,6 @@ def main():
             # /ridgeback/cmd_vel is body-frame; command_velocity converts it to world.
             cmd_model = np.asarray(ros_interface.cmd_vel, dtype=float).reshape(-1)
             cmd_vel_world = robot.command_velocity(cmd_model, bodyframe=True)
-            ee_curr_pos, ee_curr_orn = robot.link_pose()
-            vicon_tool_interface.publish_pose(t, ee_curr_pos, ee_curr_orn)
 
             # log
             r_ew_w, Q_we = robot.link_pose()

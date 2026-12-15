@@ -169,9 +169,7 @@ def test_adopt_shared_results_user(monkeypatch, tmp_path):
 
 
 def test_vicon_object_topic():
-    assert (
-        vicon_object_topic("ThingContainer") == "/vicon/ThingContainer/ThingContainer"
-    )
+    assert vicon_object_topic("ThingBase_Fed") == "/vicon/ThingBase_Fed/ThingBase_Fed"
 
 
 def test_build_rosbag_record_cmd_curated():
@@ -193,16 +191,14 @@ def test_build_rosbag_record_cmd_all():
 
 
 def test_curated_topics_include_joy_and_vicon():
-    topics = build_curated_bag_topics("ThingContainer", base_vicon_name="ThingBase_Fed")
+    topics = build_curated_bag_topics(base_vicon_name="ThingBase_Fed")
     assert "/bluetooth_teleop/joy" in topics
     assert "/ridgeback/cmd_vel" in topics
     assert "/vicon/ThingBase_Fed/ThingBase_Fed" in topics
-    assert "/vicon/ThingContainer/ThingContainer" in topics
 
 
 def test_curated_topics_replace_default_plan_topic():
     topics = build_curated_bag_topics(
-        "ThingContainer",
         plan_topic="/robot/controller/mpc_plan",
     )
     assert "/robot/controller/mpc_plan" in topics
@@ -220,7 +216,6 @@ def test_trial_bag_recorder_start_curated(tmp_path):
         session_root=tmp_path,
         record_bag=True,
         bag_all=False,
-        tool_vicon_name="ThingContainer",
         popen_fn=fake_popen,
     )
     rec.start()
@@ -244,7 +239,6 @@ def test_trial_bag_recorder_uses_remapped_plan_topic(tmp_path):
         session_root=tmp_path,
         record_bag=True,
         bag_all=False,
-        tool_vicon_name="ThingContainer",
         plan_topic="/robot/controller/mpc_plan",
         popen_fn=fake_popen,
     )
@@ -264,7 +258,6 @@ def test_trial_bag_recorder_stop_sends_sigint(tmp_path):
         session_root=tmp_path,
         record_bag=True,
         bag_all=True,
-        tool_vicon_name="ThingContainer",
         popen_fn=fake_popen,
     )
     rec.start()
@@ -282,7 +275,6 @@ def test_trial_bag_recorder_disabled_is_noop(tmp_path):
         session_root=tmp_path,
         record_bag=False,
         bag_all=False,
-        tool_vicon_name="ThingContainer",
         popen_fn=boom,
     )
     rec.start()
@@ -336,7 +328,6 @@ def test_trial_bag_recorder_popen_failure_sets_error(tmp_path):
         session_root=tmp_path,
         record_bag=True,
         bag_all=False,
-        tool_vicon_name="ThingContainer",
         popen_fn=fail,
     )
     rec.start()

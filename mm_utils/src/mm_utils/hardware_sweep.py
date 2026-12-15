@@ -18,6 +18,12 @@ TIMESTAMP_DIR_RE = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}$")
 TABLE_WIPE_LOG_DIR = "mpsf_experiments/teleop_table_wipe"
 DECAY_SWEEP = "decay_blend"
 MODEL_SWEEP = "models"
+MODEL_EEPOSE_SWEEP = "models_eepose"
+MODEL_EE_XYZ_SWEEP = "models_ee_xyz"
+MODEL_EE_XYZ_CLEAN_SWEEP = "models_ee_xyz_clean"
+MODEL_MPC_UCMD_CLEAN_SWEEP = "models_mpc_ucmd_clean"
+MODEL_EE_POSE_OBS_SWEEP = "models_ee_pose_obs"
+MODEL_DIRECT_VAR_SWEEP = "models_direct_var"
 ENSEMBLE_SWEEP = "ensemble"
 
 DECAY_BLENDS = (0.0, 0.3, 0.5, 0.7)
@@ -47,6 +53,7 @@ ENSEMBLE_RUNS = (
 )
 
 _MODEL_SIZES = ("n5", "n10", "n15", "n20", "")
+_EEPOSE_SIZES = ("n5", "n10", "n15", "n20", "n25")
 _MODEL_FAMILIES = (
     ("act_il_direct_ucmd", "act"),
     ("act_il_mpc_ucmd", "act"),
@@ -66,6 +73,8 @@ class SweepCell:
     boundary_blend_mode: str = "decay"
     n_action_steps: int = 12
     temporal_ensemble_coeff: str = "none"
+    obs: str = "q"
+    env_state: str = "obs_duplicate"
     trials: int = 3
 
     def checkpoint(self, outputs_dir: Path) -> Path:
@@ -145,6 +154,172 @@ def ensemble_coeff_cells(
                     trials=int(trials),
                 )
             )
+    return cells
+
+
+def _mpc_ee_obs_cells(
+    *,
+    suffix: str,
+    sweep: str,
+    obs: str,
+    env_state: str,
+    boundary_blend: float,
+    trials: int,
+    n_action_steps: int,
+) -> List[SweepCell]:
+    prefix, teleop = "act_il_mpc_ee", "act_ee"
+    cells = []
+    for size in _EEPOSE_SIZES:
+        run_name = "%s_%s_%s" % (prefix, size, suffix)
+        cells.append(
+            SweepCell(
+                name=run_name,
+                teleop=teleop,
+                run_name=run_name,
+                logging_sub_folder="%s/%s/%s" % ("sweeps", sweep, run_name),
+                boundary_blend=float(boundary_blend),
+                n_action_steps=int(n_action_steps),
+                obs=str(obs),
+                env_state=str(env_state),
+                trials=int(trials),
+            )
+        )
+    return cells
+
+
+def ee_xyz_model_cells(
+    boundary_blend: float = 0.5,
+    trials: int = MODEL_TRIALS,
+    n_action_steps: int = 12,
+) -> List[SweepCell]:
+    """Five mpc-ee sizes with ee_xyz as observation and environment state."""
+    return _mpc_ee_obs_cells(
+        suffix="xyz",
+        sweep=MODEL_EE_XYZ_SWEEP,
+        obs="ee_xyz",
+        env_state="ee_xyz",
+        boundary_blend=boundary_blend,
+        trials=trials,
+        n_action_steps=n_action_steps,
+    )
+
+
+def ee_xyz_clean_model_cells(
+    boundary_blend: float = 0.5,
+    trials: int = MODEL_TRIALS,
+    n_action_steps: int = 12,
+) -> List[SweepCell]:
+    """ee_xyz mpc-ee sizes trained on IL_MPC_clean (``*_xyz_clean``)."""
+    return _mpc_ee_obs_cells(
+        suffix="xyz_clean",
+        sweep=MODEL_EE_XYZ_CLEAN_SWEEP,
+        obs="ee_xyz",
+        env_state="ee_xyz",
+        boundary_blend=boundary_blend,
+        trials=trials,
+        n_action_steps=n_action_steps,
+    )
+
+
+def mpc_ucmd_clean_model_cells(
+    boundary_blend: float = 0.5,
+    trials: int = MODEL_TRIALS,
+    n_action_steps: int = 12,
+) -> List[SweepCell]:
+    """mpc u_cmd sizes trained on IL_MPC_clean (``act_il_mpc_ucmd_n<size>_clean``).
+
+    Observation and environment state are the joint vector, as in ``models``.
+    """
+    cells = []
+    for size in _EEPOSE_SIZES:
+        run_name = "act_il_mpc_ucmd_%s_clean" % size
+        cells.append(
+            SweepCell(
+                name=run_name,
+                teleop="act",
+                run_name=run_name,
+                logging_sub_folder="%s/%s/%s"
+                % ("sweeps", MODEL_MPC_UCMD_CLEAN_SWEEP, run_name),
+                boundary_blend=float(boundary_blend),
+                n_action_steps=int(n_action_steps),
+                trials=int(trials),
+            )
+        )
+    return cells
+
+
+def ee_pose_obs_model_cells(
+    boundary_blend: float = 0.5,
+    trials: int = MODEL_TRIALS,
+    n_action_steps: int = 12,
+) -> List[SweepCell]:
+    """Five mpc-ee sizes with ee_pose as observation and environment state."""
+    return _mpc_ee_obs_cells(
+        suffix="pose",
+        sweep=MODEL_EE_POSE_OBS_SWEEP,
+        obs="ee_pose",
+        env_state="ee_pose",
+        boundary_blend=boundary_blend,
+        trials=trials,
+        n_action_steps=n_action_steps,
+    )
+
+
+def eepose_model_cells(
+    boundary_blend: float = 0.5,
+    trials: int = MODEL_TRIALS,
+    n_action_steps: int = 12,
+) -> List[SweepCell]:
+    """Five mpc-ee sizes on the env_state=ee_pose checkpoints.
+
+    Run names are ``act_il_mpc_ee_n<size>_eepose``, including n25.
+    """
+    prefix, teleop = "act_il_mpc_ee", "act_ee"
+    cells = []
+    for size in _EEPOSE_SIZES:
+        run_name = "%s_%s_eepose" % (prefix, size)
+        cells.append(
+            SweepCell(
+                name=run_name,
+                teleop=teleop,
+                run_name=run_name,
+                logging_sub_folder="%s/%s/%s"
+                % ("sweeps", MODEL_EEPOSE_SWEEP, run_name),
+                boundary_blend=float(boundary_blend),
+                n_action_steps=int(n_action_steps),
+                env_state="ee_pose",
+                trials=int(trials),
+            )
+        )
+    return cells
+
+
+def direct_var_model_cells(
+    boundary_blend: float = 0.5,
+    trials: int = MODEL_TRIALS,
+    n_action_steps: int = 12,
+) -> List[SweepCell]:
+    """Five direct-ucmd sizes trained on the variable demonstrations.
+
+    Run names are ``act_il_direct_ucmd_n<size>_var``. Environment state is
+    the joint vector (``obs_duplicate``).
+    """
+    cells = []
+    for size in _EEPOSE_SIZES:
+        run_name = "act_il_direct_ucmd_%s_var" % size
+        cells.append(
+            SweepCell(
+                name=run_name,
+                teleop="act",
+                run_name=run_name,
+                logging_sub_folder="%s/%s/%s"
+                % ("sweeps", MODEL_DIRECT_VAR_SWEEP, run_name),
+                boundary_blend=float(boundary_blend),
+                n_action_steps=int(n_action_steps),
+                env_state="obs_duplicate",
+                trials=int(trials),
+            )
+        )
     return cells
 
 

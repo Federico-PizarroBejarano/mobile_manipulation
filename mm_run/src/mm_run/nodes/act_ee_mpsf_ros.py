@@ -5,8 +5,10 @@ Thin subclass of ``MPSFControllerROSNode``. Logged ``desired_ee_vel`` is already
 in the MPC EE-vel convention, so policy actions are written straight into
 ``references["desired_velocity"]["ee_velocity"]`` (no second teleop frame map).
 
-``--env-state`` selects what is sent as LeRobot ``observation.environment_state``:
-``obs_duplicate`` (default, env=q), ``ee_pose`` (6D), or ``zeros`` (width-1 constant).
+``--obs`` selects ``observation.state``: ``q`` (default, 9D), ``ee_pose`` (6D),
+or ``ee_xyz`` (3D). ``--env-state`` selects ``observation.environment_state``:
+``obs_duplicate`` (default, a copy of the observation), ``ee_pose`` (6D),
+``ee_xyz`` (3D), or ``zeros`` (width-1 constant).
 """
 
 from __future__ import annotations
@@ -66,9 +68,15 @@ class ActEeMpsfROSNode(MPSFControllerROSNode):
             help="ACT action width (0=from checkpoint; 6=desired_ee_vel; 3=xyz)",
         )
         parser.add_argument(
+            "--obs",
+            default="q",
+            choices=("q", "ee_pose", "ee_xyz"),
+            help="ACT observation.state source",
+        )
+        parser.add_argument(
             "--env-state",
             default="obs_duplicate",
-            choices=("obs_duplicate", "ee_pose", "zeros"),
+            choices=("obs_duplicate", "ee_pose", "ee_xyz", "zeros"),
             help="ACT observation.environment_state source",
         )
         parser.add_argument(
@@ -109,6 +117,7 @@ class ActEeMpsfROSNode(MPSFControllerROSNode):
             if int(known.nu) > 0
             else _nu_from_checkpoint(known.checkpoint)
         )
+        self._act_obs = str(known.obs)
         self._act_env_state = str(known.env_state)
         self._act_boundary_blend = float(known.boundary_blend)
         self._act_boundary_blend_mode = str(known.boundary_blend_mode)
@@ -159,6 +168,7 @@ class ActEeMpsfROSNode(MPSFControllerROSNode):
             boundary_blend_mode=self.runner.boundary_blend_mode,
             boundary_blend_head=self.runner.boundary_blend_head,
             nu=self._act_nu,
+            obs=self._act_obs,
             env_state=self._act_env_state,
             temporal_ensemble_coeff=self.runner.temporal_ensemble_coeff,
         )
@@ -170,7 +180,7 @@ class ActEeMpsfROSNode(MPSFControllerROSNode):
         rospy.loginfo(
             "ACT-EE MPSF: checkpoint=%s nu=%d n_action_steps=%d "
             "boundary_blend=%.3f mode=%s head=%d temporal_ensemble=%s "
-            "env_state=%s%s",
+            "obs=%s env_state=%s%s",
             self._act_checkpoint,
             self._act_nu,
             self.runner.n_action_steps,
@@ -178,28 +188,38 @@ class ActEeMpsfROSNode(MPSFControllerROSNode):
             self.runner.boundary_blend_mode,
             self.runner.boundary_blend_head,
             te_s,
+            self._act_obs,
             self._act_env_state,
             " (pad angular vel=0)" if self._act_nu == 3 else "",
         )
 
+    def _ee_vector(self, kind: str) -> np.ndarray:
+        if kind == "ee_xyz":
+            return self._latest_ee_pose[:3]
+        return self._latest_ee_pose
+
     def _predict_chunk(self, q: np.ndarray) -> np.ndarray:
-        if self._act_env_state == "ee_pose":
-            return self._policy.predict_chunk(q, env_state=self._latest_ee_pose)
+        q = np.asarray(q, dtype=float).reshape(-1)
+        needs_ee = self._act_obs in ("ee_pose", "ee_xyz") or self._act_env_state in (
+            "ee_pose",
+            "ee_xyz",
+        )
+        if needs_ee:
+            self._latest_ee_pose = self._ee_pose_for_policy(q)
+        if self._act_obs in ("ee_pose", "ee_xyz"):
+            state = self._ee_vector(self._act_obs)
+        else:
+            state = q
+        if self._act_env_state in ("ee_pose", "ee_xyz"):
+            return self._policy.predict_chunk(
+                state, env_state=self._ee_vector(self._act_env_state)
+            )
         if self._act_env_state == "zeros":
-            return self._policy.predict_chunk(q, env_state=np.zeros(1, dtype=float))
-        return self._policy.predict_chunk(q)
+            return self._policy.predict_chunk(state, env_state=np.zeros(1, dtype=float))
+        return self._policy.predict_chunk(state)
 
     def _ee_pose_for_policy(self, q: np.ndarray) -> np.ndarray:
-        """Match logged ``ee_pose`` (xyz + rpy); same sources as mpc_ros logging."""
-        if self.use_vicon_tool_data:
-            ee_pose = np.zeros(6, dtype=float)
-            ee_pose[:3] = np.asarray(
-                self.vicon_tool_interface.position, dtype=float
-            ).reshape(3)
-            ee_pose[3:] = Rot.from_quat(
-                np.asarray(self.vicon_tool_interface.orientation, dtype=float)
-            ).as_euler("xyz")
-            return ee_pose
+        """Match logged ``ee_pose`` (xyz + rpy): forward kinematics, as in mpc_ros."""
         ee_pos, ee_quat = self.robot.getEE(q)
         return np.hstack(
             [
@@ -224,8 +244,6 @@ class ActEeMpsfROSNode(MPSFControllerROSNode):
         self.controller.mpsf_ee_mask = np.array([1, 1, 1, 1, 1, 1], dtype=bool)
 
         q = np.asarray(robot_states[0], dtype=float).reshape(-1)
-        if self._act_env_state == "ee_pose":
-            self._latest_ee_pose = self._ee_pose_for_policy(q)
         try:
             action = np.asarray(self.runner.step(q), dtype=float).reshape(-1)
         except Exception as exc:  # noqa: BLE001 - keep robot safe on infer errors

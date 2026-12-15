@@ -4,7 +4,6 @@ import threading
 
 import numpy as np
 import rospy
-from scipy.spatial.transform import Rotation as Rot
 from sensor_msgs.msg import Joy
 
 from mm_run.nodes.mpc_ros import ControllerROSNode
@@ -89,21 +88,12 @@ class MPSFControllerROSNode(ControllerROSNode):
             rospy.set_param(STICKS_ACTIVE_PARAM, self._sticks_active_param)
             self._update_mpsf_masks()
 
-    def _extract_states_for_mpsf(self, robot_states, use_vicon_tool_data):
+    def _extract_states_for_mpsf(self, robot_states):
         q, v = robot_states
         base_pose = q[:3].copy()
         base_vel = v[:3].copy()
-
-        if use_vicon_tool_data:
-            ee_pose = np.zeros(6)
-            ee_pose[:3] = self.vicon_tool_interface.position
-            ee_pose[3:] = Rot.from_quat(self.vicon_tool_interface.orientation).as_euler(
-                "xyz"
-            )
-            ee_vel = np.zeros(6)
-        else:
-            ee_pose = self.controller.robot.ee_pose(q)
-            ee_vel = self.controller.robot.ee_velocity(q, v)
+        ee_pose = self.controller.robot.ee_pose(q)
+        ee_vel = self.controller.robot.ee_velocity(q, v)
 
         return {
             "base": {"pose": base_pose, "velocity": base_vel},
@@ -248,9 +238,7 @@ class MPSFControllerROSNode(ControllerROSNode):
                     f"MPSF goals - Base: {self.base_goal}, EE: {self.ee_goal}"
                 )
 
-            states = self._extract_states_for_mpsf(
-                robot_states, self.use_vicon_tool_data
-            )
+            states = self._extract_states_for_mpsf(robot_states)
             desired_base_vel, desired_ee_vel = calculate_desired_velocity(
                 self.base_goal,
                 self.ee_goal,

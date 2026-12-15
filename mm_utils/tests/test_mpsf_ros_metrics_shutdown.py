@@ -38,10 +38,8 @@ def test_metrics_runtime_wiring_uses_comparable_dt_and_disabled_intent():
     assert "ee_mask=self.controller.mpsf_ee_mask" not in mpsf_source
     assert 'plan_topic=rospy.resolve_name("mpc_plan")' in direct_source
     assert 'plan_topic=rospy.resolve_name("mpc_plan")' in mpc_source
-    vicon_branch = mpc_source.split("if self.use_vicon_tool_data:", 1)[1].split(
-        "ee_euler =", 1
-    )[0]
-    assert "ee_vel = np.zeros(6)" not in vicon_branch
+    for source in (mpc_source, mpsf_source):
+        assert "vicon_tool" not in source
 
 
 def test_save_metrics_guard_skips_second_call(tmp_path):

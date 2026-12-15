@@ -256,7 +256,6 @@ class RLTeleopROSNode:
             session_root(self.logger.base_directory, self.session_timestamp),
             record_bag=bool(record_bag),
             bag_all=bool(bag_all),
-            tool_vicon_name=self.ctrl_config["robot"]["tool_vicon_name"],
             plan_topic=rospy.resolve_name("mpc_plan"),
         )
         self.metrics_collector = MPSFMetricsCollector()

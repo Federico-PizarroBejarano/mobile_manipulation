@@ -136,14 +136,12 @@ def vicon_object_topic(name):
 
 
 def build_curated_bag_topics(
-    tool_vicon_name,
     base_vicon_name="ThingBase_Fed",
     plan_topic="/mpc_plan",
 ):
     topics = list(DEFAULT_CURATED_BAG_TOPICS)
     topics[topics.index("/mpc_plan")] = str(plan_topic)
     topics.append(vicon_object_topic(base_vicon_name))
-    topics.append(vicon_object_topic(tool_vicon_name))
     return topics
 
 
@@ -163,7 +161,6 @@ class TrialBagRecorder:
         session_root,
         record_bag,
         bag_all,
-        tool_vicon_name,
         base_vicon_name="ThingBase_Fed",
         plan_topic="/mpc_plan",
         popen_fn=subprocess.Popen,
@@ -171,7 +168,6 @@ class TrialBagRecorder:
         self.session_root = Path(session_root)
         self.record_bag = bool(record_bag)
         self.bag_all = bool(bag_all)
-        self.tool_vicon_name = tool_vicon_name
         self.base_vicon_name = base_vicon_name
         self.plan_topic = plan_topic
         self._popen_fn = popen_fn
@@ -188,7 +184,6 @@ class TrialBagRecorder:
             name = "trial_all.bag" if self.bag_all else "trial.bag"
             self.bag_path = bag_dir / name
             topics = build_curated_bag_topics(
-                self.tool_vicon_name,
                 base_vicon_name=self.base_vicon_name,
                 plan_topic=self.plan_topic,
             )
@@ -360,6 +355,7 @@ def apply_act_run(
     boundary_blend_mode,
     boundary_blend_head,
     nu=None,
+    obs="q",
     env_state=None,
     temporal_ensemble_coeff=None,
 ):
@@ -378,6 +374,7 @@ def apply_act_run(
         "boundary_blend_mode": str(boundary_blend_mode),
         "boundary_blend_head": int(boundary_blend_head),
         "nu": None if nu is None else int(nu),
+        "obs": str(obs),
         "env_state": None if env_state is None else str(env_state),
         "temporal_ensemble_coeff": (
             None if temporal_ensemble_coeff is None else float(temporal_ensemble_coeff)
