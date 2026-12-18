@@ -105,4 +105,4 @@ logging:
   log_dir: "mpsf_experiments/teleop_tray"
   log_level: 20
   profile: deploy
-  prompt_trial_metadata: True
+  prompt_trial_metadata: False

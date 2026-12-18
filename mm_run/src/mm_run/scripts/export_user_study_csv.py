@@ -3,10 +3,23 @@
 Only sessions under the configured user names are included. Edit
 ``DEFAULT_USERS`` or pass ``--users`` to change that list.
 
-Known bad trials are listed in ``config/mpsf_experiments/user_study_corrections.csv``.
-Rows with action ``override`` replace ``duration_s`` and ``base_path_length_m``
-after the raw log is read. Rows with action ``flag`` are printed and left
-unchanged. Each export copies that file next to the metrics CSV.
+Each trial is trimmed to the robot's motion. The window starts at the first
+sustained motion (idle time and brief stick flicks before it are dropped) and
+ends at the last motion, so time spent before starting or after finishing is
+not counted. ``duration_s`` and ``base_path_length_m`` use that window, and
+``mode_switch_count`` counts switches up to its end (choosing the starting mode
+before moving counts). The columns read from ``metrics/metrics.npz`` cover the
+full log. ``start_s`` and ``end_s`` give the window in seconds from the log start.
+
+Known bad trials are listed in ``results/mpsf_experiments/user_study_corrections.csv``.
+All rows match on task, user, and session; backend and trial are only checked.
+Rows with action ``exclude`` drop a session (practice or test runs). Rows with
+action ``override`` narrow the window with ``start_s`` and/or ``end_s``. Rows
+with action ``flag`` are printed and left unchanged. Each export copies that
+file next to the metrics CSV.
+
+Sessions logged without a ``trial`` field (``prompt_trial_metadata: false``)
+are numbered 1, 2, 3 by session timestamp within their task, user, and backend.
 """
 
 from __future__ import annotations
@@ -21,7 +34,17 @@ from pathlib import Path
 import numpy as np
 
 # Users included by default. Pass --users to override.
-DEFAULT_USERS = ("mo", "ali", "wenda", "raghav", "sebas", "sat", "expert")
+DEFAULT_USERS = (
+    "mo",
+    "ali",
+    "wenda",
+    "raghav",
+    "sebas",
+    "sat",
+    "abi",
+    "ashley",
+    "expert",
+)
 
 DEFAULT_TASKS = ("teleop_tray", "teleop_table_wipe")
 
@@ -31,6 +54,8 @@ COLUMNS = (
     "backend",
     "trial",
     "session",
+    "start_s",
+    "end_s",
     "duration_s",
     "path_coverage",
     "path_coverage_table1",
@@ -58,6 +83,9 @@ _INCIDENT_USER_NAMES = {
     "raghav": "raghav",
     "sat": "sat",
     "satoshi": "sat",
+    "abhishek": "abi",
+    "abi": "abi",
+    "ashley": "ashley",
     "expert": "expert",
 }
 _INCIDENT_TASKS = {"t": "tray", "w": "table_wipe"}
@@ -70,6 +98,14 @@ _INCIDENT_EVENT_PATTERNS = (
 )
 
 _BASE_EE_MODES = (0, 1)
+
+# Motion trimming. Speed is the larger of the base (x, y) and EE position
+# speeds, averaged over MOTION_SMOOTH_S. Moving stretches separated by less
+# than MOTION_GAP_S are merged.
+MOTION_SPEED_MPS = 0.02
+MOTION_SMOOTH_S = 0.5
+MOTION_GAP_S = 2.0
+MOTION_MIN_START_S = 3.0
 
 
 def default_results_dir() -> Path | None:
@@ -175,14 +211,70 @@ def _fmt(value, digits: int) -> str:
     return f"{float(value):.{digits}f}"
 
 
-def session_row(task: str, user: str, session_dir: Path) -> dict[str, str]:
+def _moving_segments(ts, base_pose, ee_pose):
+    """Return merged ``[start, end]`` intervals where the base or EE moves."""
+    dt = np.diff(ts)
+    base_step = np.linalg.norm(np.diff(base_pose[:, :2], axis=0), axis=1)
+    ee_step = np.linalg.norm(np.diff(ee_pose[:, :3], axis=0), axis=1)
+    speed = np.maximum(base_step, ee_step) / dt
+    width = max(1, int(round(MOTION_SMOOTH_S / np.median(dt))))
+    speed = np.convolve(speed, np.ones(width) / width, mode="same")
+    moving = np.concatenate([[False], speed > MOTION_SPEED_MPS, [False]])
+    edges = np.flatnonzero(np.diff(moving.astype(int)))
+    segments = []
+    for first, last in zip(edges[::2], edges[1::2]):
+        start, end = ts[first], ts[last]
+        if segments and start - segments[-1][1] < MOTION_GAP_S:
+            segments[-1][1] = end
+        else:
+            segments.append([start, end])
+    return segments
+
+
+def motion_window(ts, base_pose, ee_pose) -> tuple[float, float]:
+    """First sustained motion to last motion, in seconds from ``ts[0]``.
+
+    Motion shorter than ``MOTION_MIN_START_S`` that is followed by a pause of
+    at least ``MOTION_GAP_S`` (a stick flick before the operator starts) does
+    not start the trial.
+    """
+    segments = _moving_segments(ts, base_pose, ee_pose)
+    sustained = [seg for seg in segments if seg[1] - seg[0] >= MOTION_MIN_START_S]
+    if not sustained:
+        raise ValueError("no sustained motion")
+    return float(sustained[0][0]), float(segments[-1][1])
+
+
+def session_row(task, user, session_dir: Path, window=None) -> dict[str, str]:
+    """Metrics for one session. ``window`` is an optional ``(start_s, end_s)``
+    override; either bound may be ``None``."""
     control_path = session_dir / "control" / "data.npz"
     with np.load(control_path, allow_pickle=True) as control:
         backend = str(_scalar(control["teleop_backend"]))
-        trial = int(_scalar(control["trial"]))
-        duration = trial_duration_s(control["ts"])
-        switches = mode_switch_count(control["teleop_mode"])
-        path_length = base_path_length_m(control["base_pose"])
+        trial = int(_scalar(control["trial"])) if "trial" in control.files else None
+        ts = np.asarray(control["ts"], dtype=float).reshape(-1)
+        ts = ts - ts[0]
+        base_pose = np.asarray(control["base_pose"], dtype=float).reshape(ts.size, -1)
+        ee_pose = np.asarray(control["ee_pose"], dtype=float).reshape(ts.size, -1)
+        modes = np.asarray(control["teleop_mode"]).reshape(-1)
+    if modes.size != ts.size:
+        raise ValueError(f"{control_path}: teleop_mode and ts lengths differ")
+
+    start, end = motion_window(ts, base_pose, ee_pose)
+    if window is not None:
+        if window[0] is not None:
+            start = max(start, window[0])
+        if window[1] is not None:
+            end = min(end, window[1])
+    if end <= start:
+        raise ValueError(f"{session_dir}: empty window {start:.3f}-{end:.3f} s")
+    # Override bounds are rounded to 1 ms, so allow half of that.
+    inside = (ts >= start - 5e-4) & (ts <= end + 5e-4)
+    duration = end - start
+    # Selecting the starting mode before moving is part of the task, so
+    # switches are counted from the log start.
+    switches = mode_switch_count(modes[ts <= end + 5e-4])
+    path_length = base_path_length_m(base_pose[inside])
 
     coverage = None
     coverage_table1 = None
@@ -212,8 +304,10 @@ def session_row(task: str, user: str, session_dir: Path) -> dict[str, str]:
         "task": task,
         "user": user,
         "backend": backend,
-        "trial": str(trial),
+        "trial": "" if trial is None else str(trial),
         "session": session_dir.name,
+        "start_s": _fmt(start, 3),
+        "end_s": _fmt(end, 3),
         "duration_s": _fmt(duration, 3),
         "path_coverage": _fmt(coverage, 4),
         "path_coverage_table1": _fmt(coverage_table1, 4),
@@ -246,11 +340,39 @@ def iter_sessions(results_dir: Path, tasks: tuple[str, ...], users: tuple[str, .
                 yield label, user, control_npz.parent.parent
 
 
-def collect_rows(results_dir: Path, tasks: tuple[str, ...], users: tuple[str, ...]):
-    rows = [
-        session_row(task, user, session_dir)
-        for task, user, session_dir in iter_sessions(results_dir, tasks, users)
-    ]
+def number_unlogged_trials(rows) -> None:
+    """Number trials by session order where the log has no ``trial`` field."""
+    groups = {}
+    for row in rows:
+        groups.setdefault((row["task"], row["user"], row["backend"]), []).append(row)
+    for key, group in groups.items():
+        unnumbered = [row for row in group if not row["trial"]]
+        if not unnumbered:
+            continue
+        if len(unnumbered) != len(group):
+            raise ValueError(f"Some but not all trials of {key} log a trial number")
+        group.sort(key=lambda row: row["session"])
+        for index, row in enumerate(group, start=1):
+            row["trial"] = str(index)
+
+
+def collect_rows(results_dir: Path, tasks, users, corrections):
+    """Read sessions, drop excluded ones, and apply override windows.
+
+    Returns the rows and the ``(task, user, session)`` keys of every session found.
+    """
+    rows = []
+    seen = set()
+    for task, user, session_dir in iter_sessions(results_dir, tasks, users):
+        seen.add((task, user, session_dir.name))
+        correction = corrections.get((task, user, session_dir.name))
+        if correction is not None and correction["action"] == "exclude":
+            continue
+        window = None
+        if correction is not None and correction["action"] == "override":
+            window = correction["window"]
+        rows.append(session_row(task, user, session_dir, window))
+    number_unlogged_trials(rows)
     rows.sort(
         key=lambda row: (
             row["task"],
@@ -260,14 +382,10 @@ def collect_rows(results_dir: Path, tasks: tuple[str, ...], users: tuple[str, ..
             row["session"],
         )
     )
-    return rows
-
-
-_OVERRIDE_FIELDS = ("duration_s", "base_path_length_m")
+    return rows, seen
 
 
 def default_corrections_path() -> Path:
-    """Tracked list of bad trials. ``results/`` is gitignored, so this is not."""
     return (
         Path(__file__).resolve().parents[3]
         / "results"
@@ -276,17 +394,27 @@ def default_corrections_path() -> Path:
     )
 
 
-def _trial_key(task, user, backend, trial, session):
-    return (str(task), str(user), str(backend), str(int(trial)), str(session))
+def _optional_seconds(raw, field):
+    text = (raw.get(field) or "").strip()
+    return float(text) if text else None
 
 
 def load_corrections(path: Path):
-    """Return ``(overrides, flags)`` keyed by task, user, backend, trial, session."""
-    overrides = {}
-    flags = []
+    """Map ``(task, user, session)`` to the correction row for that session."""
+    corrections = {}
     with Path(path).open(newline="") as fh:
         reader = csv.DictReader(fh)
-        missing = {"action", "task", "user", "backend", "trial", "session", "note"}
+        missing = {
+            "action",
+            "task",
+            "user",
+            "backend",
+            "trial",
+            "session",
+            "start_s",
+            "end_s",
+            "note",
+        }
         missing -= set(reader.fieldnames or ())
         if missing:
             raise ValueError(f"{path} is missing columns: {sorted(missing)}")
@@ -294,47 +422,44 @@ def load_corrections(path: Path):
             action = (raw.get("action") or "").strip()
             if not action:
                 continue
-            if action not in ("override", "flag"):
+            if action not in ("override", "flag", "exclude"):
                 raise ValueError(f"{path}:{line_no}: unknown action {action!r}")
-            key = _trial_key(
-                raw["task"], raw["user"], raw["backend"], raw["trial"], raw["session"]
+            key = (raw["task"], raw["user"], raw["session"])
+            if key in corrections:
+                raise ValueError(f"{path}:{line_no}: second row for {key}")
+            window = (
+                _optional_seconds(raw, "start_s"),
+                _optional_seconds(raw, "end_s"),
             )
-            note = (raw.get("note") or "").strip()
-            if action == "override":
-                values = {
-                    field: (raw.get(field) or "").strip() for field in _OVERRIDE_FIELDS
-                }
-                if not any(values.values()):
-                    raise ValueError(
-                        f"{path}:{line_no}: override has no replacement values"
-                    )
-                overrides[key] = (values, note)
-            else:
-                flags.append((key, note))
-    return overrides, flags
+            if action == "override" and window == (None, None):
+                raise ValueError(f"{path}:{line_no}: override has no start_s or end_s")
+            corrections[key] = {
+                "action": action,
+                "backend": raw["backend"].strip(),
+                "trial": raw["trial"].strip(),
+                "window": window,
+                "note": (raw.get("note") or "").strip(),
+            }
+    return corrections
 
 
-def apply_corrections(rows, overrides, flags):
-    """Replace listed fields. Return unmatched override and flag keys."""
-    present = {
-        _trial_key(
-            row["task"], row["user"], row["backend"], row["trial"], row["session"]
-        )
-        for row in rows
-    }
-    for row in rows:
-        key = _trial_key(
-            row["task"], row["user"], row["backend"], row["trial"], row["session"]
-        )
-        if key not in overrides:
+def check_corrections(rows, corrections, seen_sessions):
+    """Return correction keys that match no session or disagree with it."""
+    by_key = {(row["task"], row["user"], row["session"]): row for row in rows}
+    problems = []
+    for key, correction in corrections.items():
+        if key not in seen_sessions:
+            problems.append((key, "no such session"))
             continue
-        values, _note = overrides[key]
-        for field, value in values.items():
-            if value:
-                row[field] = value
-    missed_overrides = [key for key in overrides if key not in present]
-    missed_flags = [key for key, _note in flags if key not in present]
-    return missed_overrides, missed_flags
+        row = by_key.get(key)
+        if row is None:
+            continue  # excluded
+        for field in ("backend", "trial"):
+            if correction[field] and correction[field] != row[field]:
+                problems.append(
+                    (key, f"{field} is {row[field]}, not {correction[field]}")
+                )
+    return problems
 
 
 def _parse_incident_note(text):
@@ -489,7 +614,7 @@ def main(argv=None) -> int:
         default=default_corrections_path(),
         help=(
             "CSV of override and flag rows "
-            "(default: config/mpsf_experiments/user_study_corrections.csv)"
+            "(default: results/mpsf_experiments/user_study_corrections.csv)"
         ),
     )
     args = parser.parse_args(argv)
@@ -510,15 +635,19 @@ def main(argv=None) -> int:
         return 1
 
     try:
-        overrides, flags = load_corrections(corrections_path)
+        corrections = load_corrections(corrections_path)
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 1
 
     users = tuple(args.users)
     tasks = tuple(args.tasks)
-    rows = collect_rows(Path(args.results), tasks, users)
-    missed_overrides, missed_flags = apply_corrections(rows, overrides, flags)
+    try:
+        rows, seen = collect_rows(Path(args.results), tasks, users, corrections)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    problems = check_corrections(rows, corrections, seen)
     incidents_path = output.with_name("user_study_incidents.csv")
     if not incidents_path.is_file():
         print(f"Missing incident notes: {incidents_path}", file=sys.stderr)
@@ -537,20 +666,17 @@ def main(argv=None) -> int:
         shutil.copy2(corrections_path, beside)
 
     print(f"Wrote {len(rows)} trials to {output}")
-    print(
-        f"Applied {len(overrides) - len(missed_overrides)} corrections from {corrections_path}"
-    )
-    for key in missed_overrides:
-        print(f"Correction did not match a trial: {key}", file=sys.stderr)
-    for key in missed_flags:
-        print(f"Flag did not match a trial: {key}", file=sys.stderr)
-    if flags:
-        print(f"Flags ({len(flags) - len(missed_flags)}):")
-        for key, note in flags:
-            if key in missed_flags:
-                continue
-            task, user, backend, trial, session = key
-            print(f"  {task} {user} {backend} trial {trial} {session}: {note}")
+    for action in ("exclude", "override", "flag"):
+        matched = [
+            (key, c)
+            for key, c in corrections.items()
+            if c["action"] == action and key in seen
+        ]
+        print(f"{action} ({len(matched)}):")
+        for (task, user, session), correction in matched:
+            print(f"  {task} {user} {session}: {correction['note']}")
+    for key, problem in problems:
+        print(f"Correction {key}: {problem}", file=sys.stderr)
     if unlisted_users:
         print(
             "No incident notes for "
@@ -566,7 +692,7 @@ def main(argv=None) -> int:
         print("No incident row for these trials (columns left blank):", file=sys.stderr)
         for item in missing_incidents:
             print(f"  {item}", file=sys.stderr)
-    if missed_overrides or missed_flags or missing_incidents:
+    if problems or missing_incidents:
         return 1
     return 0
 

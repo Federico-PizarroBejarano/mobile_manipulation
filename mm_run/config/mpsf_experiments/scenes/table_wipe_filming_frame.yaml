@@ -1,0 +1,12 @@
+# Vicon -> experiment frame offset for filming the table-wipe in front of the
+# white drapes (+y wall). Load with:
+#   roslaunch mobile_manipulation_central thing.launch \
+#     world_frame:=$(rospack find mm_run)/config/mpsf_experiments/scenes/table_wipe_filming_frame.yaml
+#
+# Derived from a Vicon object on the table edges, tracked at the original and
+# filming placements (planar part only):
+#   original: x=1.11163, y=-1.38209, yaw=+0.0115 deg
+#   filming:  x=0.15187, y= 1.68319, yaw=-94.3586 deg
+#   offset = T_original * inv(T_filming)
+# The robot home then sits at Vicon ~(0.73, 3.09), facing -94.5 deg.
+world_offset: [2.801502710989595, -1.4052687774282155, 1.6470681952178878]

@@ -169,7 +169,9 @@ def test_adopt_shared_results_user(monkeypatch, tmp_path):
 
 
 def test_vicon_object_topic():
-    assert vicon_object_topic("ThingBase_Fed") == "/vicon/ThingBase_Fed/ThingBase_Fed"
+    assert (
+        vicon_object_topic("ThingBase_Fed2") == "/vicon/ThingBase_Fed2/ThingBase_Fed2"
+    )
 
 
 def test_build_rosbag_record_cmd_curated():
@@ -191,10 +193,10 @@ def test_build_rosbag_record_cmd_all():
 
 
 def test_curated_topics_include_joy_and_vicon():
-    topics = build_curated_bag_topics(base_vicon_name="ThingBase_Fed")
+    topics = build_curated_bag_topics(base_vicon_name="ThingBase_Fed2")
     assert "/bluetooth_teleop/joy" in topics
     assert "/ridgeback/cmd_vel" in topics
-    assert "/vicon/ThingBase_Fed/ThingBase_Fed" in topics
+    assert "/vicon/ThingBase_Fed2/ThingBase_Fed2" in topics
 
 
 def test_curated_topics_replace_default_plan_topic():

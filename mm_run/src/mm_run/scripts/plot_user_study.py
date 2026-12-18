@@ -10,10 +10,22 @@ import numpy as np
 import pandas as pd
 from matplotlib.lines import Line2D
 
-PARTICIPANTS = ["ali", "mo", "wenda", "raghav", "sebas", "sat", "expert"]
-LABELS = ["P1", "P2", "P3", "P4", "P5", "P6", "Expert"]
+PARTICIPANTS = [
+    "ali",
+    "mo",
+    "wenda",
+    "raghav",
+    "sebas",
+    "sat",
+    "abi",
+    "ashley",
+    "expert",
+]
+LABELS = ["P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "Expert"]
 # Extra gap before the expert so that group stays visually separate.
-POSITIONS = np.array([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.6])
+POSITIONS = np.append(
+    np.arange(len(PARTICIPANTS) - 1, dtype=float), len(PARTICIPANTS) - 0.4
+)
 TASKS = {"tray": "Tray carrying", "table_wipe": "Table wiping"}
 APPROACHES = {"direct": "Direct teleop    ", "mpsf": "MPSF    "}
 COLORS = {"direct": "#8B3B32", "mpsf": "#348432"}

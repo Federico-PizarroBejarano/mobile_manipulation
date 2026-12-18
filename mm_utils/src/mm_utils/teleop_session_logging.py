@@ -136,7 +136,7 @@ def vicon_object_topic(name):
 
 
 def build_curated_bag_topics(
-    base_vicon_name="ThingBase_Fed",
+    base_vicon_name="ThingBase_Fed2",
     plan_topic="/mpc_plan",
 ):
     topics = list(DEFAULT_CURATED_BAG_TOPICS)
@@ -161,7 +161,7 @@ class TrialBagRecorder:
         session_root,
         record_bag,
         bag_all,
-        base_vicon_name="ThingBase_Fed",
+        base_vicon_name="ThingBase_Fed2",
         plan_topic="/mpc_plan",
         popen_fn=subprocess.Popen,
     ):
